@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Riemann Blues</title>
-<meta name="description" content="Riemann Blues: a 4-minute track built from the primes and the zeros of the Riemann zeta function, with every number shown as it sounds.">
+<title>Prime Dialect</title>
+<meta name="description" content="Prime Dialect: a 4-minute track built from the primes and the zeros of the Riemann zeta function, with every number shown as it sounds.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
@@ -19,11 +19,10 @@
 }
 html, body { height: 100%; margin: 0; background: var(--bg); color: var(--chalk); font-family: var(--sans); overflow: hidden; }
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-button, .filebtn { font: 500 15px var(--mono); color: var(--chalk); background: var(--panel); border: 1px solid #3A4356; border-radius: 6px;
+button { font: 500 15px var(--mono); color: var(--chalk); background: var(--panel); border: 1px solid #3A4356; border-radius: 6px;
   min-height: 44px; padding: 0 16px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
-button:hover, .filebtn:hover { border-color: var(--dim); }
-button:focus-visible, input:focus-visible, .filebtn:focus-within { outline: 2px solid var(--left); outline-offset: 2px; }
-.filebtn input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+button:hover { border-color: var(--dim); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--left); outline-offset: 2px; }
 
 #start { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(11, 14, 20, 0.86); }
 #start .card { max-width: 560px; display: flex; flex-direction: column; gap: 18px; }
@@ -47,18 +46,17 @@ button:focus-visible, input:focus-visible, .filebtn:focus-within { outline: 2px 
 </style>
 </head>
 <body>
-<canvas id="cv" role="img" aria-label="Riemann Blues: the number line, the sieve, the primes and the eight zeta-zero waves, animated with the music"></canvas>
+<canvas id="cv" role="img" aria-label="Prime Dialect: the number line, the sieve, the primes and the eight zeta-zero waves, animated with the music"></canvas>
 
 <div id="start" role="dialog" aria-labelledby="st-title">
   <div class="card">
-    <div class="eyebrow">RIEMANN BLUES · 4:00.000 · 1,652 INTEGERS</div>
-    <h1 id="st-title">Every number you hear, as you hear it</h1>
+    <div class="eyebrow">Prime Dialect · 4:00.000 · 1,652 INTEGERS</div>
+    <h1 id="st-title">The Riemann Law shown in Music</h1>
     <p>One integer per sixteenth note. The sieve strikes the composites, the primes ring left and right, and the first eight zeros of the zeta function hum overhead at ten times their height.</p>
     <div class="row">
       <button id="bigplay" disabled>Play</button>
-      <label class="filebtn">Choose an MP3<input type="file" id="file" accept="audio/*,.mp3"></label>
     </div>
-    <div id="status">Loading riemann-blues.mp3…</div>
+    <div id="status">Loading sound…</div>
   </div>
 </div>
 
@@ -341,7 +339,7 @@ if (typeof module !== "undefined") module.exports = RB;
       }
       g.lineTo(sx + sw, sy + sh); g.closePath(); g.fillStyle = C.zero; g.globalAlpha = 0.28; g.fill(); g.globalAlpha = 1;
     } else {
-      text(location.protocol === "file:" && !audio.src.startsWith("blob:") ? "live spectrum: open the page from GitHub Pages, or choose the MP3 with the button"
+      text(location.protocol === "file:" ? "live spectrum: shown when the page is opened from GitHub Pages"
            : "live spectrum starts when the music plays", sx + 10, sy + 26, `400 11px ${MONO}`, C.dim);
     }
     for (let i = 0; i < 8; i++) {
@@ -371,15 +369,11 @@ if (typeof module !== "undefined") module.exports = RB;
 
     const tt = Math.min(t, RB.LENGTH);
     const xf = tt >= 0 ? RB.xAt(tt) : 1 + tt * 73 / 15, n = Math.floor(xf + 1e-9);
-    // kick drops the frame; every sieve hit lifts the room a little, more when several voices coincide
-    let dy = 0, glow = 0;
-    if (n >= 1) for (let m = Math.min(n, RB.NT); m >= Math.max(1, n - 8); m--) {
-      const h = RB.hits(m); if (!h.length) continue;
-      const age = tt - RB.tOf(m);
-      if (!glow) glow = h.length * Math.exp(-age / 0.12);
-      if (h.includes(13)) { dy = REDUCED ? 0 : 6 * Math.exp(-age / 0.09); break; }
+    // the kick nudges the picture down a few pixels; the background itself never changes
+    let dy = 0;
+    if (n >= 1 && !REDUCED) for (let m = Math.min(n, RB.NT); m >= Math.max(1, n - 8); m--) {
+      if (RB.hits(m).includes(13)) { dy = 3 * Math.exp(-(tt - RB.tOf(m)) / 0.09); break; }
     }
-    g.fillStyle = "#FFFFFF"; g.globalAlpha = Math.min(0.08, 0.022 * glow); g.fillRect(0, 0, 1280, 720); g.globalAlpha = 1;
     g.translate(0, dy);
 
     const j = RB.secIndex(Math.max(1, Math.min(n, RB.NT)));
@@ -437,7 +431,7 @@ if (typeof module !== "undefined") module.exports = RB;
 
   function setupAnalyser() {
     if (routed) return;
-    const sameOrigin = location.protocol !== "file:" || audio.src.startsWith("blob:");
+    const sameOrigin = location.protocol !== "file:";
     try {
       ac = ac || new (window.AudioContext || window.webkitAudioContext)();
       if (sameOrigin) {
@@ -462,20 +456,15 @@ if (typeof module !== "undefined") module.exports = RB;
 
   function ready() {
     bigplay.disabled = false;
-    const d = audio.duration, msg = `Ready: ${audio.src.startsWith("blob:") ? "your file" : "riemann-blues.mp3"}, ${tc(d)} long.`;
+    const d = audio.duration, msg = `Ready: riemann-blues.mp3, ${tc(d)} long.`;
     if (isFinite(d) && (d < RB.LENGTH - 0.5)) { status.textContent = msg + " The animation runs to 4:00.000, so this file ends early."; status.className = "warn"; }
     else { status.textContent = msg + (d > RB.LENGTH + 0.5 ? " Anything after 4:00.000 plays over the end card." : ""); status.className = ""; }
     if (previewT && audio.currentTime === 0) audio.currentTime = previewT;
   }
   audio.addEventListener("loadedmetadata", ready);
   audio.addEventListener("error", () => {
-    if (audio.src.startsWith("blob:")) { status.textContent = "That file did not play in this browser. Try an MP3."; }
-    else { status.textContent = "riemann-blues.mp3 was not found next to this page. Choose the MP3 with the button."; }
+    status.textContent = "riemann-blues.mp3 did not load. It must sit in the same folder as this page, with exactly that name.";
     status.className = "warn"; bigplay.disabled = true;
-  });
-  $("file").addEventListener("change", e => {
-    const f = e.target.files && e.target.files[0]; if (!f) return;
-    audio.src = URL.createObjectURL(f); audio.load(); status.textContent = `Loading ${f.name}…`; status.className = "";
   });
 
   seek.addEventListener("input", () => { dragging = true; if (audio.readyState > 0) audio.currentTime = Math.max(0, parseInt(seek.value, 10) / 1000 + leadS()); });
@@ -501,3 +490,4 @@ if (typeof module !== "undefined") module.exports = RB;
 </script>
 </body>
 </html>
+
