@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Riemann Blues</title>
+<meta name="description" content="Riemann Blues: a 4-minute track built from the primes and the zeros of the Riemann zeta function, with every number shown as it sounds.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0B0E14; --panel: #131824; --chalk: #E8ECF4; --dim: #8A94A8; --faint: #2A3140;
+  --left: #5CC8FF; --right: #FF9F45; --zero: #7EE0B5;
+  --mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+  --sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color-scheme: dark;
+  /* layout: one 1280x720 stage scaled to fit the window; HTML only for the start card and the control bar */
+}
+html, body { height: 100%; margin: 0; background: var(--bg); color: var(--chalk); font-family: var(--sans); overflow: hidden; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+button, .filebtn { font: 500 15px var(--mono); color: var(--chalk); background: var(--panel); border: 1px solid #3A4356; border-radius: 6px;
+  min-height: 44px; padding: 0 16px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+button:hover, .filebtn:hover { border-color: var(--dim); }
+button:focus-visible, input:focus-visible, .filebtn:focus-within { outline: 2px solid var(--left); outline-offset: 2px; }
+.filebtn input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+
+#start { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(11, 14, 20, 0.86); }
+#start .card { max-width: 560px; display: flex; flex-direction: column; gap: 18px; }
+#start .eyebrow { font: 500 13px var(--mono); letter-spacing: 0.1em; color: var(--dim); }
+#start h1 { margin: 0; font: 600 44px/1.1 var(--sans); text-wrap: balance; }
+#start p { margin: 0; font: 400 17px/1.5 var(--sans); color: #C3CAD8; }
+#start .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+#bigplay { font-size: 18px; min-height: 52px; padding: 0 28px; background: var(--chalk); color: var(--bg); border-color: var(--chalk); }
+#bigplay:disabled { opacity: 0.45; cursor: default; }
+#status { font: 400 14px/1.5 var(--mono); color: var(--dim); }
+#status.warn { color: var(--right); }
+
+#bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center;
+  background: rgba(11, 14, 20, 0.9); border-top: 1px solid var(--faint); transition: opacity 0.3s; font: 400 14px var(--mono); }
+#bar.hidden { opacity: 0; pointer-events: none; }
+#time { min-width: 170px; font-variant-numeric: tabular-nums; }
+#seek { flex: 1 1 240px; min-width: 0; accent-color: var(--chalk); height: 28px; }
+#bar label { display: inline-flex; align-items: center; gap: 8px; color: var(--dim); }
+#lead { width: 76px; font: 400 14px var(--mono); color: var(--chalk); background: var(--panel); border: 1px solid #3A4356; border-radius: 6px; padding: 8px; }
+@media (max-width: 640px) { #start h1 { font-size: 32px; } #time { min-width: 0; } }
+</style>
+</head>
+<body>
+<canvas id="cv" role="img" aria-label="Riemann Blues: the number line, the sieve, the primes and the eight zeta-zero waves, animated with the music"></canvas>
+
+<div id="start" role="dialog" aria-labelledby="st-title">
+  <div class="card">
+    <div class="eyebrow">RIEMANN BLUES · 4:00.000 · 1,652 INTEGERS</div>
+    <h1 id="st-title">Every number you hear, as you hear it</h1>
+    <p>One integer per sixteenth note. The sieve strikes the composites, the primes ring left and right, and the first eight zeros of the zeta function hum overhead at ten times their height.</p>
+    <div class="row">
+      <button id="bigplay" disabled>Play</button>
+      <label class="filebtn">Choose an MP3<input type="file" id="file" accept="audio/*,.mp3"></label>
+    </div>
+    <div id="status">Loading riemann-blues.mp3…</div>
+  </div>
+</div>
+
+<div id="bar" class="hidden">
+  <button id="play" aria-label="Play">Play</button>
+  <div id="time">0:00.000 / 4:00.000</div>
+  <input id="seek" type="range" min="0" max="240000" step="1" value="0" aria-label="Position">
+  <label for="lead">Lead-in ms <input id="lead" type="number" step="5" value="0"></label>
+  <button id="fs">Full screen</button>
+</div>
+
+<audio id="audio" preload="auto" src="riemann-blues.mp3"></audio>
+<noscript><p style="padding:24px">This page needs JavaScript to draw the animation.</p></noscript>
+
+<!-- ======================= the model: every number here is the track's own =======================
+     Nothing in this block touches the page; it can be run on its own (tests do).            -->
+<script id="model">
+const RB = (() => {
+  // first eight zeros of zeta, imaginary parts (mpmath, 30 digits, rounded to double precision)
+  const GAMMA = [14.134725141734695, 21.022039638771556, 25.01085758014569, 30.424876125859512,
+                 32.93506158773919, 37.586178158825675, 40.9187190121475, 43.327073280915];
+  // prime tempos, each held for a multiple of its own BPM in sixteenths (p sixteenths at p BPM = 15 s)
+  const STEPS = [[73, 292], [109, 436], [131, 393], [149, 149], [127, 127], [101, 101], [83, 83], [71, 71]];
+  // meter blocks: movement, bars, numerator, denominator
+  const FORM = [["I", 12, 4, 4], ["I", 10, 5, 8], ["II", 12, 5, 8], ["II", 10, 7, 8], ["II", 8, 11, 8], ["III", 25, 13, 16],
+                ["III", 4, 17, 16], ["IV", 8, 11, 8], ["IV", 6, 7, 8], ["IV", 13, 5, 4], ["IV", 1, 11, 16]];
+  const MOVE = { I: "I · THE SMOOTH CURVE Li(x)", II: "II · THE SIEVE & CRITICAL STRIP", III: "III · THE CRITICAL LINE", IV: "IV · LOGARITHMIC DECAY" };
+  const NT = 1652, XEND = 1653, LENGTH = 240;
+
+  // ---- time: integer n sounds at a fixed moment; between integers time runs at the tempo in force
+  const stepN = [], stepT = [];
+  { let a = 1, t = 0; for (const [bpm, k] of STEPS) { stepN.push(a); stepT.push(t); a += k; t += k * 15 / bpm; } }
+  function stepIndexN(n) { let k = 0; for (let i = 0; i < stepN.length; i++) if (n >= stepN[i]) k = i; return k; }
+  function stepIndexT(t) { let k = 0; for (let i = 0; i < stepT.length; i++) if (t >= stepT[i]) k = i; return k; }
+  function tOf(n) { const i = stepIndexN(n); return stepT[i] + (n - stepN[i]) * 15 / STEPS[i][0]; }   // seconds
+  function xAt(t) { const i = stepIndexT(t); return stepN[i] + (t - stepT[i]) * STEPS[i][0] / 15; }   // position on the number line
+  function bpmAt(n) { return STEPS[stepIndexN(n)][0]; }
+
+  // ---- meters
+  const secN = [];
+  { let a = 1; for (const f of FORM) { secN.push(a); a += f[1] * f[2] * 16 / f[3]; } }
+  function secIndex(n) { let k = 0; for (let j = 0; j < secN.length; j++) if (n >= secN[j]) k = j; return k; }
+  function barLen(j) { return FORM[j][2] * 16 / FORM[j][3]; }
+  function isBarStart(n) { const j = secIndex(n); return (n - secN[j]) % barLen(j) === 0; }
+
+  // ---- zeros: f = 10 gamma Hz, gain 1/|rho| relative to zero 1, wave -cos(gamma ln x - phi)
+  const RHO = GAMMA.map(g => Math.sqrt(0.25 + g * g));
+  const PHI = GAMMA.map(g => Math.atan(2 * g));
+  const GAIN = RHO.map(r => RHO[0] / r);
+  const FREQ = GAMMA.map(g => 10 * g);
+  const MIDI = FREQ.map(f => 69 + 12 * Math.log2(f / 440));
+  const NOTE = MIDI.map(m => Math.floor(m + 0.5));
+  const CENTS = MIDI.map((m, i) => (m - NOTE[i]) * 100);
+  const ENTER = [1, 1, secN[2], secN[3], secN[4], stepN[2], stepN[2], stepN[2]];
+  const LEAVE = [secN[10], stepN[7], stepN[6], stepN[6], stepN[5], stepN[5], stepN[4], stepN[4]];
+  function zeroLevel(i, t) {            // the patch's own envelope: 1.4 s attack, 1.9 s release
+    const t0 = tOf(ENTER[i]), t1 = tOf(LEAVE[i]);
+    if (t < t0) return 0;
+    let v = Math.min(1, (t - t0) / 1.4);
+    if (t > t1) v *= Math.max(0, 1 - (t - t1) / 1.9);
+    return v;
+  }
+  function zeroWave(i, x) { return -Math.cos(GAMMA[i] * Math.log(x) - PHI[i]); }
+
+  // ---- the sieve: voice p strikes k*p (k >= 2) while it is playing
+  const SIEVE = [2, 3, 5, 7, 11, 13];
+  const VOICE = { 2: "shaker", 3: "rim", 5: "high woodblock", 7: "low woodblock", 11: "tom", 13: "kick" };
+  const WIN = { 2: [1, stepN[7] - 1], 3: [1, stepN[7] - 1], 5: [1, stepN[6] - 1], 7: [secN[2], stepN[5] - 1], 11: [secN[3], stepN[4] - 1], 13: [secN[4], stepN[4] - 1] };
+  function hits(n) { return SIEVE.filter(p => n % p === 0 && n >= 2 * p && n >= WIN[p][0] && n <= WIN[p][1]); }
+  function sieveRunning(n) { return SIEVE.filter(p => n >= WIN[p][0] && n <= WIN[p][1]); }
+
+  // ---- primes: 1 mod 4 left (bell, C or E), 3 mod 4 right (mallet, F# or A#), 2 both sides
+  const isP = new Uint8Array(XEND + 1).fill(1); isP[0] = isP[1] = 0;
+  for (let i = 2; i * i <= XEND; i++) if (isP[i]) for (let j = i * i; j <= XEND; j += i) isP[j] = 0;
+  const PRIMES = []; for (let n = 2; n <= NT; n++) if (isP[n]) PRIMES.push(n);
+  const PI = new Uint16Array(XEND + 1), PIL = new Uint16Array(XEND + 1), PIR = new Uint16Array(XEND + 1);
+  for (let n = 1; n <= XEND; n++) {
+    const p = n <= NT && isP[n];
+    PI[n] = PI[n - 1] + (p ? 1 : 0); PIL[n] = PIL[n - 1] + (p && n % 4 === 1 ? 1 : 0); PIR[n] = PIR[n - 1] + (p && n % 4 === 3 ? 1 : 0);
+  }
+  const PC = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+  function side(p) { return p === 2 ? "C" : (p % 4 === 1 ? "L" : "R"); }
+  function pitchName(p) { return PC[(p - 1) % 12] + (p % 8 === 5 || p % 8 === 7 ? "↑" : ""); }
+
+  // ---- Li(x) - Li(2): the smooth curve the sub plays (Simpson's rule, 8 panels per unit)
+  const LI = new Float64Array(XEND + 1);
+  for (let n = 3; n <= XEND; n++) {
+    const a = n - 1, h = 1 / 8; let s = 1 / Math.log(a) + 1 / Math.log(n);
+    for (let k = 1; k < 8; k++) s += (k % 2 ? 4 : 2) / Math.log(a + k * h);
+    LI[n] = LI[n - 1] + s * h / 3;
+  }
+  function liAt(x) { if (x <= 2) return 0; const i = Math.min(XEND - 1, Math.floor(x)); return LI[i] + (LI[i + 1] - LI[i]) * (x - i); }
+  const SUB_END = stepN[7];
+
+  // ---- words
+  const SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+  function factor(n) { const f = []; let m = n; for (let p = 2; p * p <= m; p++) { let e = 0; while (m % p === 0) { m /= p; e++; } if (e) f.push([p, e]); } if (m > 1) f.push([m, 1]); return f; }
+  function nowText(n) {
+    if (n < 1 || n > NT) return "";
+    if (n === 1) return "1 is a unit: not prime, not composite";
+    if (isP[n]) return `${n} is prime → ` + (n === 2 ? "both sides, C#" : n % 4 === 1 ? `bell, left, ${pitchName(n)}` : `mallet, right, ${pitchName(n)}`);
+    const f = factor(n).map(([p, e]) => p + (e > 1 ? String(e).split("").map(d => SUP[d]).join("") : "")).join(" · ");
+    const h = hits(n);
+    return `${n} = ${f} → ` + (h.length ? h.map(p => VOICE[p]).join(" + ") : "no sieve voice strikes it");
+  }
+
+  return { GAMMA, STEPS, FORM, MOVE, NT, XEND, LENGTH, stepN, stepT, tOf, xAt, bpmAt, secN, secIndex, isBarStart,
+           RHO, PHI, GAIN, FREQ, NOTE, CENTS, ENTER, LEAVE, zeroLevel, zeroWave, SIEVE, VOICE, WIN, hits, sieveRunning,
+           isP, PRIMES, PI, PIL, PIR, side, pitchName, liAt, SUB_END, nowText, PC };
+})();
+if (typeof module !== "undefined") module.exports = RB;
+</script>
+
+<!-- ======================= drawing and playback ======================= -->
+<script>
+(() => {
+  const C = { bg: "#0B0E14", chalk: "#E8ECF4", dim: "#8A94A8", faint: "#2A3140", future: "#5F6A7E",
+              left: "#5CC8FF", right: "#FF9F45", zero: "#7EE0B5", sub: "#C7A6FF", strike: "#F08A7B" };
+  const MONO = "'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace", SANS = "'IBM Plex Sans', system-ui, sans-serif";
+  const REDUCED = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const $ = id => document.getElementById(id);
+  const cv = $("cv"), g = cv.getContext("2d"), audio = $("audio");
+  const S = 78;                                  // pixels per integer on the number line
+  let W = 0, H = 0, DPR = 1;
+
+  function resize() { DPR = Math.min(2, window.devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR); }
+  addEventListener("resize", resize); resize();
+
+  const tc = t => { t = Math.max(0, t); const m = Math.floor(t / 60), s = t - 60 * m; return `${m}:${s.toFixed(3).padStart(6, "0")}`; };
+  const color = p => ({ L: C.left, R: C.right, C: C.chalk })[RB.side(p)];
+  function text(s, x, y, font, col, align = "left", alpha = 1) { g.font = font; g.fillStyle = col; g.textAlign = align; g.globalAlpha = alpha; g.fillText(s, x, y); g.globalAlpha = 1; }
+
+  // ---------------------------------------------------------------- zero lanes (logarithmic time)
+  function drawLanes(t, xf) {
+    const grow = 0.3 + 0.7 * Math.sqrt(Math.max(1, xf) / RB.XEND);        // the ZETA bus: gain ∝ √x
+    for (let i = 0; i < 8; i++) {
+      const cy = 92 + 27 * i, lv = RB.zeroLevel(i, t);
+      if (lv < 0.01) {
+        g.strokeStyle = C.faint; g.lineWidth = 1; g.setLineDash([2, 6]);
+        g.beginPath(); g.moveTo(40, cy); g.lineTo(1240, cy); g.stroke(); g.setLineDash([]);
+      } else {
+        const amp = 11.5 * Math.pow(RB.GAIN[i], 0.6) * grow * lv;
+        const npts = Math.ceil(RB.GAMMA[i] * 1.5 / (2 * Math.PI) * 14) + 2;
+        for (const half of [0, 1]) {
+          g.beginPath(); let started = false;
+          for (let k = 0; k <= npts; k++) {
+            const u = half ? 0.75 * k / npts : -0.75 + 0.75 * k / npts;
+            const x = xf * Math.exp(u);
+            if (x < 1 || x > RB.XEND) { started = false; continue; }
+            const px = 640 + 800 * u, py = cy - amp * RB.zeroWave(i, x);
+            started ? g.lineTo(px, py) : g.moveTo(px, py); started = true;
+          }
+          g.strokeStyle = C.zero; g.globalAlpha = half ? 0.32 * lv : lv; g.lineWidth = half ? 1.2 : 1.7; g.stroke(); g.globalAlpha = 1;
+        }
+        if (xf >= 1) { g.fillStyle = C.zero; g.globalAlpha = lv; g.beginPath(); g.arc(640, cy - amp * RB.zeroWave(i, xf), 3.6, 0, 7); g.fill(); g.globalAlpha = 1; }
+      }
+      const nm = RB.PC[RB.NOTE[i] % 12] + (Math.floor(RB.NOTE[i] / 12) - 2);
+      const on = lv >= 0.01;
+      const lab = on ? `γ${i + 1} ${RB.GAMMA[i].toFixed(4)} · ${RB.FREQ[i].toFixed(2)} Hz · ${nm} ${RB.CENTS[i] >= 0 ? "+" : ""}${RB.CENTS[i].toFixed(0)}c`
+                     : `γ${i + 1} · ` + (t < RB.tOf(RB.ENTER[i]) ? `enters at ${tc(RB.tOf(RB.ENTER[i]))}` : `left at ${tc(RB.tOf(RB.LEAVE[i]))}`);
+      g.font = `400 12px ${MONO}`; const w = g.measureText(lab).width;
+      g.fillStyle = C.bg; g.fillRect(1240 - w - 12, cy - 9, w + 12, 18);
+      text(lab, 1240, cy + 4, `400 12px ${MONO}`, on ? C.zero : C.dim, "right", on ? 0.5 + 0.5 * lv : 1);
+    }
+  }
+
+  // ---------------------------------------------------------------- the number line
+  function chips(cx, top, list, sz) {
+    const gap = 3, w = list.length * sz + (list.length - 1) * gap; let x = cx - w / 2;
+    g.textAlign = "center"; g.textBaseline = "middle"; g.font = `600 ${Math.round(sz * 0.56)}px ${MONO}`;
+    for (const p of list) {
+      if (p === 13) { g.fillStyle = C.strike; g.fillRect(x, top, sz, sz); g.fillStyle = C.bg; }
+      else { g.strokeStyle = C.chalk; g.lineWidth = 1.5; g.strokeRect(x + 0.75, top + 0.75, sz - 1.5, sz - 1.5); g.fillStyle = C.chalk; }
+      g.fillText(String(p), x + sz / 2, top + sz / 2 + 1); x += sz + gap;
+    }
+    g.textBaseline = "alphabetic";
+  }
+
+  function drawLine(t, xf) {
+    const base = Math.floor(xf), items = [];
+    for (let m = base - 9; m <= base + 9; m++) {
+      if (m < 1 || m > RB.NT) continue;
+      const X = 640 + (m - xf) * S;
+      if (X < -60 || X > 1340) continue;
+      if (RB.isBarStart(m)) {                                         // bar lines, with the meter at each new block
+        const j = RB.secIndex(m), first = m === RB.secN[j];
+        g.strokeStyle = first ? C.dim : C.faint; g.lineWidth = 1.5;
+        g.beginPath(); g.moveTo(X - S / 2, first ? 318 : 330); g.lineTo(X - S / 2, 342); g.stroke();
+        if (first) text(`${RB.FORM[j][2]}/${RB.FORM[j][3]}`, X - S / 2 + 5, 328, `500 12px ${MONO}`, C.dim);
+      }
+      const passed = m <= xf + 1e-9;
+      items.push({ m, X, passed, pop: passed ? Math.exp(-(xf - m) * 2.4) : 0 });   // the number that just sounded swells, then shrinks as it moves on
+    }
+    items.sort((a, b) => a.pop - b.pop);                               // the loudest number is drawn last, on top
+    for (const { m, X, passed, pop } of items) {
+      const prime = RB.isP[m], h = passed ? RB.hits(m) : [];
+      const fs = 26 + 30 * pop;
+      let col = passed ? C.chalk : C.future;
+      if (passed && prime) col = color(m);
+      else if (passed && !h.length) col = C.dim;
+      g.font = `${pop > 0.5 ? 600 : 500} ${fs.toFixed(1)}px ${MONO}`;
+      const w = g.measureText(String(m)).width, y = 398;
+      if (pop > 0.12) { g.fillStyle = C.bg; g.globalAlpha = Math.min(1, pop * 1.6); g.fillRect(X - w / 2 - 14, y - fs * 0.95, w + 28, fs * 1.25 + 34); g.globalAlpha = 1; }
+      text(String(m), X, y, g.font, col, "center");
+      if (passed && prime && g.roundRect) {                           // ring
+        g.strokeStyle = col; g.lineWidth = 2; g.beginPath();
+        g.roundRect(X - w / 2 - 6 - 8 * pop, y - fs * 0.86, w + 12 + 16 * pop, fs * 1.12, fs); g.stroke();
+        text(RB.side(m) === "L" ? `◀ ${RB.pitchName(m)}` : RB.side(m) === "R" ? `${RB.pitchName(m)} ▶` : `◀ ${RB.pitchName(m)} ▶`,
+             X, y + 20 + fs * 0.28, `500 ${13 + 5 * pop}px ${MONO}`, col, "center");
+      } else if (h.length) {                                          // struck through, with one chip per sieve voice
+        g.strokeStyle = C.strike; g.lineWidth = 2; g.beginPath(); g.moveTo(X - w / 2 - 2, y - fs * 0.32); g.lineTo(X + w / 2 + 2, y - fs * 0.32); g.stroke();
+        chips(X, y + 10 + fs * 0.2, h, 16 + 4 * pop);
+      }
+    }
+    g.fillStyle = C.chalk; g.globalAlpha = 0.28; g.fillRect(639, 62, 2, 392); g.globalAlpha = 1;
+  }
+
+  // ---------------------------------------------------------------- sparks: each prime flies to its side
+  function drawSparks(t, xf) {
+    if (REDUCED) return;
+    const lo = Math.max(1, Math.floor(RB.xAt(Math.max(0, t - 1.4)))), hi = Math.min(RB.NT, Math.floor(xf));
+    for (let p = lo; p <= hi; p++) {
+      if (!RB.isP[p]) continue;
+      const k = (t - RB.tOf(p)) / 1.4; if (k < 0 || k > 1) continue;
+      const e = 1 - Math.pow(1 - k, 3), col = color(p);
+      for (const dir of RB.side(p) === "C" ? [-1, 1] : [RB.side(p) === "L" ? -1 : 1]) {
+        const x = 640 + dir * 600 * e, y = 362 - 40 * Math.sin(Math.PI * e);
+        g.fillStyle = col; g.globalAlpha = 1 - k; g.beginPath(); g.arc(x, y, 2 + 5 * (1 - k), 0, 7); g.fill();
+        g.globalAlpha = 0.35 * (1 - k); g.beginPath(); g.arc(x - dir * 14 * (1 - k), y, 1.5 + 3 * (1 - k), 0, 7); g.fill(); g.globalAlpha = 1;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- π(x) against Li(x)
+  function drawChart(xf, n) {
+    const x0 = 40, y0 = 552, w = 540, h = 96, x1 = Math.max(xf, 24);
+    const top = Math.max(RB.liAt(x1), RB.PI[Math.min(RB.XEND, Math.floor(x1))]) * 1.08 + 1;
+    const X = x => x0 + 4 + (w - 8) * (x - 1) / (x1 - 1), Y = v => y0 + h - 4 - (h - 8) * v / top;
+    text(n >= 1 ? `π(x) = ${RB.PI[Math.min(n, RB.NT)]} primes so far` : "π(x)", x0, 540, `500 12px ${MONO}`, C.chalk);
+    g.font = `500 12px ${MONO}`; const off = g.measureText(n >= 1 ? `π(x) = ${RB.PI[Math.min(n, RB.NT)]} primes so far` : "π(x)").width;
+    text(`  ·  Li(x) = ${RB.liAt(Math.max(1, xf)).toFixed(1)}  ·  the sub ${n < RB.SUB_END ? "is the smooth curve" : "has left"}`, x0 + off, 540, `400 12px ${MONO}`, C.sub);
+    g.strokeStyle = C.faint; g.lineWidth = 1; g.beginPath(); g.moveTo(x0 + 4, y0 + h - 4); g.lineTo(x0 + w - 4, y0 + h - 4); g.stroke();
+    g.strokeStyle = C.sub; g.lineWidth = 2; g.beginPath();
+    for (let k = 0; k <= 48; k++) { const x = 1 + (x1 - 1) * k / 48; k ? g.lineTo(X(x), Y(RB.liAt(x))) : g.moveTo(X(x), Y(RB.liAt(x))); }
+    g.stroke();
+    g.strokeStyle = C.chalk; g.lineWidth = 1.6; g.beginPath(); g.moveTo(X(1), Y(0)); let c = 0;
+    for (const p of RB.PRIMES) { if (p > xf) break; g.lineTo(X(p), Y(c)); c++; g.lineTo(X(p), Y(c)); }
+    if (xf > 1) g.lineTo(X(Math.min(xf, RB.XEND)), Y(c)); g.stroke();
+    g.setLineDash([3, 4]); g.strokeStyle = C.chalk; g.globalAlpha = 0.5; g.beginPath(); g.moveTo(X(Math.max(1, Math.min(xf, x1))), y0 + 2); g.lineTo(X(Math.max(1, Math.min(xf, x1))), y0 + h - 4); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+  }
+
+  // ---------------------------------------------------------------- tallies and the live spectrum
+  let ac = null, an = null, spec = null, routed = false;
+  function drawRight(t, n) {
+    const x0 = 700, nn = Math.max(0, Math.min(n, RB.NT));
+    text("primes so far, by side", x0, 540, `400 12px ${MONO}`, C.dim);
+    const row = (y, lab, v, col) => {
+      text(lab, x0, y + 11, `400 12px ${MONO}`, col);
+      g.fillStyle = col; g.fillRect(x0 + 162, y, Math.max(4, 300 * v / 134), 14);
+      text(String(v), x0 + 162 + Math.max(4, 300 * v / 134) + 10, y + 12, `600 15px ${MONO}`, col);
+    };
+    row(552, "◀ 1 mod 4 · C E", RB.PIL[nn], C.left);
+    row(576, "3 mod 4 · F# A# ▶", RB.PIR[nn], C.right);
+    const run = nn >= 1 ? RB.sieveRunning(nn) : [];
+    const zs = [0, 1, 2, 3, 4, 5, 6, 7].filter(i => RB.zeroLevel(i, t) >= 0.01).length;
+    text(`sieve running: ${run.join(" ") || "none"}  ·  zeros sounding: ${zs} of 8`, x0, 608, `400 12px ${MONO}`, C.dim);
+    // what the speakers are doing between 120 and 460 Hz, with a tick at every 10·γ
+    const sx = x0, sy = 630, sw = 540, sh = 42, f0 = 120, f1 = 460;
+    text("speakers, 120–460 Hz · ticks at 10·γ", sx, 624, `400 11px ${MONO}`, C.dim);
+    g.strokeStyle = C.faint; g.lineWidth = 1; g.strokeRect(sx + 0.5, sy + 0.5, sw - 1, sh - 1);
+    if (an) {
+      an.getFloatFrequencyData(spec);
+      const hz = ac.sampleRate / an.fftSize;
+      g.beginPath(); g.moveTo(sx, sy + sh);
+      for (let px = 0; px <= sw; px++) {
+        const fa = f0 + (f1 - f0) * px / sw, fb = f0 + (f1 - f0) * (px + 1) / sw;
+        let m = -140; for (let b = Math.floor(fa / hz); b <= Math.ceil(fb / hz); b++) m = Math.max(m, spec[b]);
+        const v = Math.max(0, Math.min(1, (m + 100) / 70));
+        g.lineTo(sx + px, sy + sh - 2 - (sh - 6) * v);
+      }
+      g.lineTo(sx + sw, sy + sh); g.closePath(); g.fillStyle = C.zero; g.globalAlpha = 0.28; g.fill(); g.globalAlpha = 1;
+    } else {
+      text(location.protocol === "file:" && !audio.src.startsWith("blob:") ? "live spectrum: open the page from GitHub Pages, or choose the MP3 with the button"
+           : "live spectrum starts when the music plays", sx + 10, sy + 26, `400 11px ${MONO}`, C.dim);
+    }
+    for (let i = 0; i < 8; i++) {
+      const x = sx + sw * (RB.FREQ[i] - f0) / (f1 - f0), on = RB.zeroLevel(i, t) >= 0.01;
+      g.fillStyle = on ? C.zero : C.faint; g.fillRect(x - 0.75, sy, 1.5, 8);
+    }
+  }
+
+  function drawTempo(t) {
+    let x = 40;
+    for (let i = 0; i < RB.STEPS.length; i++) {
+      const [bpm, k] = RB.STEPS[i], w = 1200 * (k * 15 / bpm) / RB.LENGTH, on = t >= RB.stepT[i] && (i === RB.STEPS.length - 1 ? t <= RB.LENGTH : t < RB.stepT[i + 1]);
+      g.fillStyle = on ? "#1B2230" : C.bg; g.fillRect(x, 684, w - 2, 18);
+      g.strokeStyle = on ? C.chalk : C.faint; g.lineWidth = 1; g.strokeRect(x + 0.5, 684.5, w - 3, 17);
+      text(String(bpm), x + (w - 2) / 2, 697, `400 11px ${MONO}`, on ? C.chalk : C.dim, "center");
+      x += w;
+    }
+    g.fillStyle = C.chalk; g.fillRect(40 + 1200 * Math.max(0, Math.min(1, t / RB.LENGTH)) - 1, 678, 2, 30);
+  }
+
+  // ---------------------------------------------------------------- one frame
+  function draw(t) {
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = C.bg; g.fillRect(0, 0, cv.width, cv.height);
+    const s = Math.min(W / 1280, H / 720), ox = (W - 1280 * s) / 2, oy = (H - 720 * s) / 2;
+    g.setTransform(s * DPR, 0, 0, s * DPR, ox * DPR, oy * DPR);
+    g.save(); g.beginPath(); g.rect(0, 0, 1280, 720); g.clip();
+
+    const tt = Math.min(t, RB.LENGTH);
+    const xf = tt >= 0 ? RB.xAt(tt) : 1 + tt * 73 / 15, n = Math.floor(xf + 1e-9);
+    // kick drops the frame; every sieve hit lifts the room a little, more when several voices coincide
+    let dy = 0, glow = 0;
+    if (n >= 1) for (let m = Math.min(n, RB.NT); m >= Math.max(1, n - 8); m--) {
+      const h = RB.hits(m); if (!h.length) continue;
+      const age = tt - RB.tOf(m);
+      if (!glow) glow = h.length * Math.exp(-age / 0.12);
+      if (h.includes(13)) { dy = REDUCED ? 0 : 6 * Math.exp(-age / 0.09); break; }
+    }
+    g.fillStyle = "#FFFFFF"; g.globalAlpha = Math.min(0.08, 0.022 * glow); g.fillRect(0, 0, 1280, 720); g.globalAlpha = 1;
+    g.translate(0, dy);
+
+    const j = RB.secIndex(Math.max(1, Math.min(n, RB.NT)));
+    text(RB.MOVE[RB.FORM[j][0]], 40, 40, `600 15px ${SANS}`, C.chalk);
+    let rx = 1240;
+    const right = (s, font, col) => { g.font = font; text(s, rx, 40, font, col, "right"); rx -= g.measureText(s).width + 22; };
+    right(`x = ${n >= 1 ? Math.min(n, RB.NT) : "–"}`, `400 15px ${MONO}`, C.dim);
+    right(`${RB.FORM[j][2]}/${RB.FORM[j][3]}`, `400 15px ${MONO}`, C.chalk);
+    right(`${RB.bpmAt(Math.max(1, Math.min(n, RB.NT)))} BPM`, `400 15px ${MONO}`, C.chalk);
+    right(tc(tt), `600 22px ${MONO}`, C.chalk);
+
+    drawLanes(tt, Math.max(xf, 1));
+    drawLine(tt, xf);
+    drawSparks(tt, xf);
+    text(RB.nowText(Math.min(n, RB.NT)), 640, 486, `400 17px ${MONO}`, C.chalk, "center");
+    drawChart(Math.max(1, Math.min(xf, RB.XEND)), n);
+    drawRight(tt, n);
+    drawTempo(tt);
+
+    if (t > RB.LENGTH + 0.2) {
+      const a = Math.min(1, (t - RB.LENGTH - 0.2) / 1.5);
+      g.fillStyle = C.bg; g.globalAlpha = 0.8 * a; g.fillRect(0, -10, 1280, 740); g.globalAlpha = 1;
+      text("Riemann Blues", 640, 330, `600 56px ${SANS}`, C.chalk, "center", a);
+      text(`4:00.000 · 1,652 integers · ${RB.PRIMES.length} primes · ${RB.PIL[RB.NT]} left · ${RB.PIR[RB.NT]} right`, 640, 376, `400 16px ${MONO}`, C.dim, "center", a);
+    }
+    g.restore();
+  }
+
+  // ---------------------------------------------------------------- playback, smooth clock, controls
+  const lead = $("lead"), seek = $("seek"), bar = $("bar"), status = $("status"), bigplay = $("bigplay"), playBtn = $("play");
+  try { const v = localStorage.getItem("rb-lead"); if (v !== null) lead.value = v; } catch (e) {}
+  lead.addEventListener("change", () => { try { localStorage.setItem("rb-lead", lead.value); } catch (e) {} });
+  const leadS = () => (parseFloat(lead.value) || 0) / 1000;
+
+  let lastCT = -1, lastPerf = 0;
+  function clock() {
+    const ct = audio.currentTime, p = performance.now();
+    if (audio.paused || ct !== lastCT) { lastCT = ct; lastPerf = p; return ct; }
+    return Math.min(ct + (p - lastPerf) / 1000 * audio.playbackRate, ct + 0.25);   // currentTime updates in steps; fill in between
+  }
+  let previewT = 0;
+  { const m = location.hash.match(/^#t=([\d.]+)$/); if (m) previewT = parseFloat(m[1]); }
+  let dragging = false;
+
+  function frame() {
+    const at = audio.readyState > 0 ? clock() : previewT;
+    const t = at - leadS();
+    draw(t);
+    if (!dragging) seek.value = String(Math.round(Math.max(0, t) * 1000));
+    $("time").textContent = `${tc(t)} / 4:00.000`;
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  if (document.fonts && document.fonts.load) Promise.all([document.fonts.load(`500 20px ${MONO}`), document.fonts.load(`600 20px ${SANS}`)]).catch(() => {});
+
+  function setupAnalyser() {
+    if (routed) return;
+    const sameOrigin = location.protocol !== "file:" || audio.src.startsWith("blob:");
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      if (sameOrigin) {
+        const src = ac.createMediaElementSource(audio);
+        an = ac.createAnalyser(); an.fftSize = 32768; an.smoothingTimeConstant = 0.55; spec = new Float32Array(an.frequencyBinCount);
+        src.connect(an); an.connect(ac.destination); routed = true;
+      }
+    } catch (e) { an = null; }
+    if (ac && ac.state === "suspended") ac.resume().catch(() => {});
+  }
+  async function play() {
+    setupAnalyser();
+    if (audio.ended || audio.currentTime >= audio.duration - 0.05) audio.currentTime = 0;
+    try { await audio.play(); $("start").style.display = "none"; bar.classList.remove("hidden"); poke(); }
+    catch (e) { status.textContent = "The browser blocked playback. Click Play again."; status.className = "warn"; }
+  }
+  function toggle() { audio.paused ? play() : audio.pause(); }
+  bigplay.addEventListener("click", play);
+  playBtn.addEventListener("click", toggle);
+  audio.addEventListener("play", () => { playBtn.textContent = "Pause"; playBtn.setAttribute("aria-label", "Pause"); });
+  audio.addEventListener("pause", () => { playBtn.textContent = "Play"; playBtn.setAttribute("aria-label", "Play"); bar.classList.remove("hidden"); });
+
+  function ready() {
+    bigplay.disabled = false;
+    const d = audio.duration, msg = `Ready: ${audio.src.startsWith("blob:") ? "your file" : "riemann-blues.mp3"}, ${tc(d)} long.`;
+    if (isFinite(d) && (d < RB.LENGTH - 0.5)) { status.textContent = msg + " The animation runs to 4:00.000, so this file ends early."; status.className = "warn"; }
+    else { status.textContent = msg + (d > RB.LENGTH + 0.5 ? " Anything after 4:00.000 plays over the end card." : ""); status.className = ""; }
+    if (previewT && audio.currentTime === 0) audio.currentTime = previewT;
+  }
+  audio.addEventListener("loadedmetadata", ready);
+  audio.addEventListener("error", () => {
+    if (audio.src.startsWith("blob:")) { status.textContent = "That file did not play in this browser. Try an MP3."; }
+    else { status.textContent = "riemann-blues.mp3 was not found next to this page. Choose the MP3 with the button."; }
+    status.className = "warn"; bigplay.disabled = true;
+  });
+  $("file").addEventListener("change", e => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    audio.src = URL.createObjectURL(f); audio.load(); status.textContent = `Loading ${f.name}…`; status.className = "";
+  });
+
+  seek.addEventListener("input", () => { dragging = true; if (audio.readyState > 0) audio.currentTime = Math.max(0, parseInt(seek.value, 10) / 1000 + leadS()); });
+  seek.addEventListener("change", () => { dragging = false; });
+  $("fs").addEventListener("click", () => {
+    const d = document;
+    if (d.fullscreenElement) d.exitFullscreen().catch(() => {});
+    else if (d.documentElement.requestFullscreen) d.documentElement.requestFullscreen().catch(() => {});
+  });
+
+  let hideTimer = 0;
+  function poke() { if ($("start").style.display !== "none") return; bar.classList.remove("hidden"); clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (!audio.paused) bar.classList.add("hidden"); }, 2500); }
+  addEventListener("pointermove", poke); addEventListener("pointerdown", poke);
+  addEventListener("keydown", e => {
+    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "BUTTON")) return;
+    if (e.code === "Space") { e.preventDefault(); if (!bigplay.disabled) toggle(); }
+    else if (e.key === "ArrowRight" && audio.readyState > 0) audio.currentTime = Math.min(audio.duration, audio.currentTime + 5);
+    else if (e.key === "ArrowLeft" && audio.readyState > 0) audio.currentTime = Math.max(0, audio.currentTime - 5);
+    else if (e.key === "f" || e.key === "F") $("fs").click();
+    poke();
+  });
+})();
+</script>
+</body>
+</html>
