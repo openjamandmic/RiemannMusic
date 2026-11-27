@@ -456,7 +456,7 @@ if (typeof module !== "undefined") module.exports = RB;
 
   function ready() {
     bigplay.disabled = false;
-    const d = audio.duration, msg = `Ready: riemann-blues.mp3, ${tc(d)} long.`;
+    const d = audio.duration, msg = `Sound ready, ${tc(d)} long.`;
     if (isFinite(d) && (d < RB.LENGTH - 0.5)) { status.textContent = msg + " The animation runs to 4:00.000, so this file ends early."; status.className = "warn"; }
     else { status.textContent = msg + (d > RB.LENGTH + 0.5 ? " Anything after 4:00.000 plays over the end card." : ""); status.className = ""; }
     if (previewT && audio.currentTime === 0) audio.currentTime = previewT;
